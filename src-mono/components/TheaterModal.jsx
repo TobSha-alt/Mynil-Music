@@ -32,6 +32,7 @@ import CoverArt from './CoverArt';
 import PlayingBackdrop from './PlayingBackdrop';
 import BackdropMenu from './BackdropMenu';
 import SyncedLyrics from './SyncedLyrics';
+import KineticLyrics from './KineticLyrics';
 import { usePanMotion } from '../utils/motion';
 
 export default function TheaterModal({ onOpenArtist }) {
@@ -109,8 +110,9 @@ export default function TheaterModal({ onOpenArtist }) {
     mediaMode === 'video'
       ? 'album'
       : theaterPrefs.theaterLayout || (theaterPrefs.theaterLyricsFocus ? 'lyrics' : 'split');
-  const showAlbum = layout !== 'lyrics';
-  const showLyrics = mediaMode !== 'video' && layout !== 'album';
+  const isKinetic = layout === 'kinetic';
+  const showAlbum = layout !== 'lyrics' && !isKinetic;
+  const showLyrics = mediaMode !== 'video' && layout !== 'album' && !isKinetic;
   const showVisualizer = theaterPrefs.visualizer !== false && !cleanMode;
   const lyricFontSize = theaterPrefs.lyricFontSize || 'normal';
   const visualizerStyle = theaterPrefs.visualizerStyle || 'bars';
@@ -333,9 +335,10 @@ export default function TheaterModal({ onOpenArtist }) {
                 {/* Layout (Split / Album Only / Lyrics Only) */}
                 <div>
                   <p className="text-[11px] font-semibold text-zinc-300 mb-1.5">Layout</p>
-                  <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-white/[0.04] border border-white/[0.06]">
+                  <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-white/[0.04] border border-white/[0.06]">
                     {[
                       { id: 'split', label: 'Split' },
+                      { id: 'kinetic', label: 'Kinetic' },
                       { id: 'album', label: 'Album Only' },
                       { id: 'lyrics', label: 'Lyrics Only' },
                     ].map((opt) => (
@@ -648,13 +651,33 @@ export default function TheaterModal({ onOpenArtist }) {
       {/* Main Content */}
       <div
         className={`relative z-10 flex-1 min-h-0 px-10 py-4 grid gap-8 items-center mx-auto w-full ${
-          layout === 'split'
+          layout === 'split' || isKinetic
             ? 'grid-cols-1 lg:grid-cols-12 max-w-7xl'
             : layout === 'lyrics' || mediaMode === 'video'
             ? 'grid-cols-1 max-w-4xl'
             : 'grid-cols-1 max-w-3xl'
         }`}
       >
+        {/* Kinetic view: huge bold lyrics left, framed artwork + waveform right */}
+        {isKinetic && (
+          <>
+            <div className="lg:col-span-7 min-w-0">
+              <KineticLyrics />
+            </div>
+            <div className="lg:col-span-5 flex flex-col items-center justify-center gap-6">
+              <div className="relative w-64 h-64 sm:w-80 sm:h-80 p-3 rounded-md border border-white/40 bg-black/30 shadow-[0_0_60px_rgba(255,255,255,0.12)]">
+                <div className="absolute inset-1 rounded border border-white/15 pointer-events-none" />
+                <CoverArt item={currentTrack} loading="eager" className="w-full h-full object-cover" />
+              </div>
+              {showVisualizer && (
+                <div className="w-full max-w-sm">
+                  <Visualizer height={visHeight} barCount={visBars} />
+                </div>
+              )}
+            </div>
+          </>
+        )}
+
         {/* Left: Artwork OR Live Music Video + Visualizer */}
         {showAlbum && (
           <div className={`${layout === 'split' ? 'lg:col-span-7' : ''} flex flex-col items-center justify-center`}>

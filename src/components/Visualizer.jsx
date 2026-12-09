@@ -4,7 +4,7 @@ import { usePanMotion } from '../utils/motion';
 
 export default function Visualizer({ height = 56, barCount = 42, className = '' }) {
   const canvasRef = useRef(null);
-  const { analyserRef, isPlaying, accentRgb, library } = usePlayer();
+  const { analyserRef, isPlaying, accentRgb, accentPalette, library } = usePlayer();
   const prefs = library?.preferences || {};
   const panningWaveform = Boolean(prefs.panningWaveform);
   const panFrequency = Number(prefs.panFrequency ?? 0.6);
@@ -19,6 +19,7 @@ export default function Visualizer({ height = 56, barCount = 42, className = '' 
   const liveRef = useRef({
     isPlaying,
     accentRgb,
+    accentPalette,
     panningWaveform,
     panFrequency,
     panAmplitude,
@@ -30,6 +31,7 @@ export default function Visualizer({ height = 56, barCount = 42, className = '' 
   liveRef.current = {
     isPlaying,
     accentRgb,
+    accentPalette,
     panningWaveform,
     panFrequency,
     panAmplitude,
@@ -91,6 +93,7 @@ export default function Visualizer({ height = 56, barCount = 42, className = '' 
       const {
         isPlaying: playing,
         accentRgb: rgb,
+        accentPalette: palette,
         panningWaveform: panOn,
         panFrequency: pFreq,
         panAmplitude: pAmp,
@@ -137,7 +140,9 @@ export default function Visualizer({ height = 56, barCount = 42, className = '' 
         }
       }
 
-      const gradKey = `${w}:${h}:${rgb}:${colorMode}`;
+      const p0 = palette?.[0] || rgb;
+      const p1 = palette?.[1] || p0;
+      const gradKey = `${w}:${h}:${rgb}:${p0}:${p1}:${colorMode}`;
       if (!cachedGrad || cachedGradKey !== gradKey) {
         if (colorMode === 'spectrum') {
           const g = ctx.createLinearGradient(0, 0, w, 0);
@@ -152,9 +157,10 @@ export default function Visualizer({ height = 56, barCount = 42, className = '' 
           g.addColorStop(1, 'rgba(255, 255, 255, 0.16)');
           cachedGrad = g;
         } else {
-          const g = ctx.createLinearGradient(0, 0, 0, h);
-          g.addColorStop(0, `rgba(${rgb}, 1)`);
-          g.addColorStop(1, `rgba(${rgb}, 0.16)`);
+          const g = ctx.createLinearGradient(0, 0, w, h);
+          g.addColorStop(0, `rgba(${p0}, 1)`);
+          g.addColorStop(0.55, `rgba(${p1}, 0.92)`);
+          g.addColorStop(1, `rgba(${p0}, 0.42)`);
           cachedGrad = g;
         }
         cachedGradKey = gradKey;

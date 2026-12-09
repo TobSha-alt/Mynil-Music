@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { RotateCcw, Minus, Plus } from 'lucide-react';
+import { RotateCcw, Minus, Plus, Copy, Check, Undo2 } from 'lucide-react';
 import { usePlayer } from '../context/PlayerContext';
 import { formatTime } from '../utils/format';
 import { getTrackIdentityKey } from '../utils/trackIdentity';
 
-function playingLatency(ctx, playing) {
-  if (!playing || !ctx) return 0;
+function playingLatency(ctx) {
+  if (!ctx) return 0;
   const raw = Number(ctx.outputLatency || ctx.baseLatency || 0);
   return Number.isFinite(raw) ? Math.max(0, Math.min(0.35, raw)) : 0;
 }
@@ -85,7 +85,6 @@ function InstrumentalWaveform({ variant = 'drawer', progress = 0, progressRef = 
         }
       }
 
-      // Freeze waveform shape when paused; resume smoothly when playing again (never pan inline lyric bar)
       if (playing && rowActive) {
         phase += dt * 6.8;
       }
@@ -113,7 +112,6 @@ function InstrumentalWaveform({ variant = 'drawer', progress = 0, progressRef = 
           const target = Math.max(0.18, Math.min(1, energy * centerFactor));
           smoothBars[i] += (target - smoothBars[i]) * smoothFactor;
         } else if (smoothBars[i] === 0) {
-          // Initialize clean resting bars if mounted already paused
           const centerFactor = 1 - Math.abs((i - (barCount - 1) / 2) / (barCount / 2)) * 0.45;
           smoothBars[i] = (0.28 + 0.14 * Math.sin(i * 0.7)) * centerFactor;
         }
@@ -166,17 +164,18 @@ export default function SyncedLyrics({ variant = 'drawer', hideHeader = false })
   const { currentTrack, lyrics, isPlaying, audioRef, audioCtxRef, seek, library, updatePref, accentRgb, mediaMode, videoIntroOffset } =
     usePlayer();
   const scrollRef = useRef(null);
+  const introRowRef = useRef(null);
   const lineRefs = useRef([]);
   const [userScrolling, setUserScrolling] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
+  const [copied, setCopied] = useState(false);
   const [inLeadIntro, setInLeadIntro] = useState(false);
 
   const activeIndexRef = useRef(-1);
-  const inLeadIntroRef = useRef(false);
   const activeProgressRef = useRef(0);
   const introProgressRef = useRef(0);
-  const activeProgressFillRef = useRef(null);
   const introCountdownRef = useRef(null);
+  const activeProgressFillRef = useRef(null);
   const lastCountdownSecRef = useRef(-1);
   const resumeTimerRef = useRef(null);
   const scrollAnimRef = useRef(0);
@@ -204,15 +203,14 @@ export default function SyncedLyrics({ variant = 'drawer', hideHeader = false })
         activeIndexRef.current = -1;
         setActiveIndex(-1);
       }
-      if (inLeadIntroRef.current) {
-        inLeadIntroRef.current = false;
+      if (inLeadIntro) {
         setInLeadIntro(false);
       }
       return;
     }
 
     const rawT = audioRef?.current?.currentTime ?? 0;
-    const outputLatency = playingLatency(audioCtxRef?.current, isPlaying);
+    const outputLatency = playingLatency(audioCtxRef?.current);
     const effectiveTime = rawT - activeVideoOffset - outputLatency + syncOffset + 0.04;
 
     let idx = -1;
@@ -222,8 +220,22 @@ export default function SyncedLyrics({ variant = 'drawer', hideHeader = false })
     }
 
     const nextInIntro = idx === -1 && firstVocalTime > 1.8 && effectiveTime >= 0;
-    const nextIntroProg = nextInIntro ? Math.max(0, Math.min(1, effectiveTime / firstVocalTime)) : 0;
-    introProgressRef.current = nextIntroProg;
+
+    if (nextInIntro) {
+      const introProg = Math.max(0, Math.min(1, effectiveTime / Math.max(0.5, firstVocalTime)));
+      introProgressRef.current = introProg;
+      const remSec = Math.max(0, Math.ceil(firstVocalTime - effectiveTime));
+      if (remSec !== lastCountdownSecRef.current) {
+        lastCountdownSecRef.current = remSec;
+        if (introCountdownRef.current) {
+          introCountdownRef.current.textContent = formatTime(remSec);
+        }
+      }
+    } else if (idx >= 0) {
+      introProgressRef.current = 1;
+    } else {
+      introProgressRef.current = 0;
+    }
 
     if (idx >= 0 && idx < lines.length) {
       const start = lines[idx].time ?? 0;
@@ -242,23 +254,14 @@ export default function SyncedLyrics({ variant = 'drawer', hideHeader = false })
       }
     }
 
-    if (nextInIntro && introCountdownRef.current) {
-      const secs = Math.max(0, Math.ceil(firstVocalTime - effectiveTime));
-      if (secs !== lastCountdownSecRef.current) {
-        lastCountdownSecRef.current = secs;
-        introCountdownRef.current.textContent = formatTime(secs);
-      }
-    }
-
     if (idx !== activeIndexRef.current) {
       activeIndexRef.current = idx;
       setActiveIndex(idx);
     }
-    if (nextInIntro !== inLeadIntroRef.current) {
-      inLeadIntroRef.current = nextInIntro;
+    if (nextInIntro !== inLeadIntro) {
       setInLeadIntro(nextInIntro);
     }
-  }, [isSynced, lines, firstVocalTime, syncOffset, activeVideoOffset, audioRef, audioCtxRef, isPlaying]);
+  }, [isSynced, lines, firstVocalTime, syncOffset, activeVideoOffset, audioRef, audioCtxRef, isPlaying, inLeadIntro]);
 
   // Keep synced when paused, seeking, or track/offset changes
   useEffect(() => {
@@ -324,7 +327,6 @@ export default function SyncedLyrics({ variant = 'drawer', hideHeader = false })
     cancelScrollAnim();
     setUserScrolling(false);
     activeIndexRef.current = -1;
-    inLeadIntroRef.current = false;
     lastCountdownSecRef.current = -1;
     setActiveIndex(-1);
     setInLeadIntro(false);
@@ -334,17 +336,19 @@ export default function SyncedLyrics({ variant = 'drawer', hideHeader = false })
     }
   }, [currentTrack?.videoId, cancelScrollAnim]);
 
-  // Center active line smoothly inside container unless user manually scrolled
+  // Center active line (or lead-intro waveform) smoothly inside container unless user manually scrolled
   useEffect(() => {
-    if (!isSynced || userScrolling || activeIndex < 0) return;
+    if (!isSynced || userScrolling) return;
     const container = scrollRef.current;
-    const activeEl = lineRefs.current[activeIndex];
-    if (!container || !activeEl) return;
+    if (!container) return;
+
+    const targetEl = activeIndex >= 0 ? lineRefs.current[activeIndex] : inLeadIntro ? introRowRef.current : null;
+    if (!targetEl) return;
 
     const targetTop =
-      activeEl.offsetTop - container.clientHeight * 0.38 + activeEl.clientHeight / 2;
+      targetEl.offsetTop - container.clientHeight * 0.38 + targetEl.clientHeight / 2;
     smoothScrollTo(container, targetTop, Math.round(lyricTransitionMs * 1.15));
-  }, [activeIndex, isSynced, userScrolling, lyricTransitionMs, smoothScrollTo]);
+  }, [activeIndex, inLeadIntro, isSynced, userScrolling, lyricTransitionMs, smoothScrollTo]);
 
   useEffect(() => {
     return () => {
@@ -429,7 +433,24 @@ export default function SyncedLyrics({ variant = 'drawer', hideHeader = false })
   const adjustTrackOffset = (delta) => {
     if (!trackKey) return;
     const nextVal = Math.max(-5, Math.min(5, Math.round((trackOffset + delta) * 100) / 100));
-    updatePref({ trackSyncOffsets: { [trackKey]: nextVal } });
+    updatePref({ trackSyncOffsets: { ...(prefs.trackSyncOffsets || {}), [trackKey]: nextVal } });
+  };
+
+  const resetTrackOffset = () => {
+    if (!trackKey) return;
+    const next = { ...(prefs.trackSyncOffsets || {}) };
+    delete next[trackKey];
+    updatePref({ trackSyncOffsets: next });
+  };
+
+  const handleCopyLyrics = async () => {
+    const text = lines.map((l) => (l.text || '').trim()).filter(Boolean).join('\n');
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {}
   };
 
   return (
@@ -468,7 +489,28 @@ export default function SyncedLyrics({ variant = 'drawer', hideHeader = false })
               </button>
             </div>
           </div>
-          <span className="text-[10px] text-zinc-500 font-medium">Click any line to seek</span>
+          <div className="flex items-center gap-2">
+            {trackOffset !== 0 && (
+              <button
+                type="button"
+                onClick={resetTrackOffset}
+                className="flex items-center gap-1 px-2 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] text-zinc-400 hover:text-white text-[10px] font-semibold transition"
+                title="Reset this song's lyric offset to 0"
+              >
+                <Undo2 size={10} />
+                Reset
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleCopyLyrics}
+              className="w-6 h-6 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] text-zinc-400 hover:text-white flex items-center justify-center transition"
+              title="Copy lyrics"
+            >
+              {copied ? <Check size={11} className="text-emerald-400" /> : <Copy size={11} />}
+            </button>
+            <span className="text-[10px] text-zinc-500 font-medium hidden md:inline">Click any line to seek</span>
+          </div>
         </div>
       )}
 
@@ -483,11 +525,33 @@ export default function SyncedLyrics({ variant = 'drawer', hideHeader = false })
         }`}
       >
         <div className={`${padY} ${gapY}`} style={{ transform: 'translateZ(0)' }}>
-          {/* Neat song-matched audio waveform during intro before first vocal */}
-          {inLeadIntro && (
-            <div className="flex items-center gap-3 px-3 py-2 transition-opacity duration-300">
-              <InstrumentalWaveform variant={variant} progressRef={introProgressRef} active />
-              {showLyricTimings && (
+          {/* Lead-intro waveform stays mounted as a real row so the first lyric slides smoothly into focus */}
+          {isSynced && firstVocalTime > 1.8 && (
+            <div
+              ref={introRowRef}
+              onClick={() => {
+                seek(0);
+                handleResync();
+              }}
+              style={{
+                transform: inLeadIntro
+                  ? 'translate3d(0, -1px, 0) scale(1.03)'
+                  : 'translate3d(0, 0, 0) scale(0.985)',
+                transitionProperty: 'opacity, transform',
+                transitionDuration: `${lyricTransitionMs}ms`,
+                transitionTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)',
+              }}
+              className={`px-3 py-2 flex items-center gap-3 cursor-pointer ${
+                isCentered ? 'justify-center origin-center' : 'origin-left'
+              } ${inLeadIntro ? 'opacity-100' : 'opacity-25 hover:opacity-60'}`}
+            >
+              <InstrumentalWaveform
+                variant={variant}
+                progressRef={inLeadIntro ? introProgressRef : null}
+                progress={inLeadIntro ? 0 : 1}
+                active={inLeadIntro}
+              />
+              {showLyricTimings && inLeadIntro && (
                 <span
                   ref={introCountdownRef}
                   className="text-[11px] font-mono text-white/40 tabular-nums"

@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { extractDominantColor } from '../utils/color';
+import { extractDominantColor, extractAlbumPalette } from '../utils/color';
 import { getCoverUrl } from '../utils/cover';
 import { getTrackIdentityKey, tracksMatch } from '../utils/trackIdentity';
 
@@ -13,6 +13,7 @@ export const EQ_PRESETS = {
   warm: { label: 'Warm', desc: 'Smooth analog roll-off', low: 3.5, mid: 1, high: -2.5 },
   treble: { label: 'Crisp Treble', desc: 'Airy highs & sparkle', low: -1, mid: 1, high: 5 },
   'late-night': { label: 'Late Night', desc: 'Softened lows for quiet listening', low: -4.5, mid: 2.5, high: -1 },
+  custom: { label: 'Custom 3-Band', desc: 'Dial in your own Bass, Mid & Treble dB', low: 0, mid: 0, high: 0 },
 };
 
 export function PlayerProvider({ children }) {
@@ -62,6 +63,20 @@ export function PlayerProvider({ children }) {
       restoreLastTrack: true,
       autoTheaterOnPlay: false,
       keyboardShortcuts: true,
+      eqCustomLow: 0,
+      eqCustomMid: 0,
+      eqCustomHigh: 0,
+      volumeNormalization: false,
+      preservePitch: true,
+      seekStepSec: 5,
+      trackDensity: 'comfortable',
+      showRemainingTime: false,
+      visualizerAggression: 1.0,
+      homeShowMoodChips: true,
+      homeShowJumpBackIn: true,
+      homeShowFollowedArtists: true,
+      homeShowSessionMixes: true,
+      homeShowRecommendations: true,
       trackSyncOffsets: {},
       videoIntroOffsets: {},
     },
@@ -79,6 +94,7 @@ export function PlayerProvider({ children }) {
   const [activeVideoId, setActiveVideoId] = useState(null);
   const [videoIntroOffset, setVideoIntroOffset] = useState(0);
   const [accentRgb, setAccentRgb] = useState('16, 185, 129');
+  const [accentPalette, setAccentPalette] = useState(['16, 185, 129', '52, 211, 153']);
   const [errorMsg, setErrorMsg] = useState('');
   const [playbackRate, setPlaybackRateState] = useState(1);
   const [sleepTimer, setSleepTimerState] = useState({ mode: null, endAt: null }); // mode: null | 'end' | 'timed'
@@ -108,6 +124,8 @@ export function PlayerProvider({ children }) {
   const sourceNodeRef = useRef(null);
   const gainNodeRef = useRef(null);
   const eqFiltersRef = useRef(null);
+  const compressorRef = useRef(null);
+  const normMakeupRef = useRef(null);
   const counterpartCacheRef = useRef(new Map());
   const videoOffsetCacheRef = useRef(new Map());
   const songOverrideCacheRef = useRef(new Map());
@@ -217,7 +235,15 @@ export function PlayerProvider({ children }) {
       analyser.maxDecibels = -10;
       analyser.smoothingTimeConstant = 0.45;
 
-      const eq = EQ_PRESETS[library.preferences?.eqPreset || 'flat'] || EQ_PRESETS.flat;
+      const p = library.preferences || {};
+      const eq =
+        p.eqPreset === 'custom'
+          ? {
+              low: Math.max(-12, Math.min(12, Number(p.eqCustomLow) || 0)),
+              mid: Math.max(-12, Math.min(12, Number(p.eqCustomMid) || 0)),
+              high: Math.max(-12, Math.min(12, Number(p.eqCustomHigh) || 0)),
+            }
+          : EQ_PRESETS[p.eqPreset || 'flat'] || EQ_PRESETS.flat;
       const lowFilter = ctx.createBiquadFilter();
       lowFilter.type = 'lowshelf';
       lowFilter.frequency.value = 110;
@@ -234,6 +260,17 @@ export function PlayerProvider({ children }) {
       highFilter.frequency.value = 7500;
       highFilter.gain.value = eq.high;
 
+      const normOn = Boolean(p.volumeNormalization);
+      const compressor = ctx.createDynamicsCompressor();
+      compressor.threshold.value = normOn ? -24 : 0;
+      compressor.knee.value = normOn ? 18 : 0;
+      compressor.ratio.value = normOn ? 4 : 1;
+      compressor.attack.value = 0.005;
+      compressor.release.value = 0.22;
+
+      const normMakeup = ctx.createGain();
+      normMakeup.gain.value = normOn ? 1.28 : 1;
+
       const gainNode = ctx.createGain();
       const isMuted = Boolean(library.preferences?.muted);
       const vol = library.preferences?.volume ?? 0.85;
@@ -242,7 +279,9 @@ export function PlayerProvider({ children }) {
       src.connect(lowFilter);
       lowFilter.connect(midFilter);
       midFilter.connect(highFilter);
-      highFilter.connect(analyser);
+      highFilter.connect(compressor);
+      compressor.connect(normMakeup);
+      normMakeup.connect(analyser);
       analyser.connect(gainNode);
       gainNode.connect(ctx.destination);
       // Let GainNode handle smooth volume & mute scaling cleanly so analyser stays active when muted
@@ -253,16 +292,26 @@ export function PlayerProvider({ children }) {
       sourceNodeRef.current = src;
       gainNodeRef.current = gainNode;
       eqFiltersRef.current = { low: lowFilter, mid: midFilter, high: highFilter };
+      compressorRef.current = compressor;
+      normMakeupRef.current = normMakeup;
     } catch {
       // Fallback gracefully if Web Audio fails
     }
-  }, [library.preferences?.muted, library.preferences?.volume, library.preferences?.eqPreset]);
+  }, [library.preferences]);
 
   useEffect(() => {
     const filters = eqFiltersRef.current;
     const ctx = audioCtxRef.current;
     if (!filters || !ctx) return;
-    const eq = EQ_PRESETS[library.preferences?.eqPreset || 'flat'] || EQ_PRESETS.flat;
+    const p = library.preferences || {};
+    const eq =
+      p.eqPreset === 'custom'
+        ? {
+            low: Math.max(-12, Math.min(12, Number(p.eqCustomLow) || 0)),
+            mid: Math.max(-12, Math.min(12, Number(p.eqCustomMid) || 0)),
+            high: Math.max(-12, Math.min(12, Number(p.eqCustomHigh) || 0)),
+          }
+        : EQ_PRESETS[p.eqPreset || 'flat'] || EQ_PRESETS.flat;
     const now = ctx.currentTime;
     try {
       filters.low.gain.setTargetAtTime(eq.low, now, 0.03);
@@ -273,7 +322,44 @@ export function PlayerProvider({ children }) {
       filters.mid.gain.value = eq.mid;
       filters.high.gain.value = eq.high;
     }
-  }, [library.preferences?.eqPreset]);
+  }, [
+    library.preferences?.eqPreset,
+    library.preferences?.eqCustomLow,
+    library.preferences?.eqCustomMid,
+    library.preferences?.eqCustomHigh,
+  ]);
+
+  useEffect(() => {
+    const comp = compressorRef.current;
+    const makeup = normMakeupRef.current;
+    const ctx = audioCtxRef.current;
+    if (!comp || !makeup || !ctx) return;
+    const normOn = Boolean(library.preferences?.volumeNormalization);
+    const now = ctx.currentTime;
+    try {
+      comp.threshold.setTargetAtTime(normOn ? -24 : 0, now, 0.04);
+      comp.knee.setTargetAtTime(normOn ? 18 : 0, now, 0.04);
+      comp.ratio.setTargetAtTime(normOn ? 4 : 1, now, 0.04);
+      makeup.gain.setTargetAtTime(normOn ? 1.28 : 1, now, 0.04);
+    } catch {
+      comp.threshold.value = normOn ? -24 : 0;
+      comp.knee.value = normOn ? 18 : 0;
+      comp.ratio.value = normOn ? 4 : 1;
+      makeup.gain.value = normOn ? 1.28 : 1;
+    }
+  }, [library.preferences?.volumeNormalization]);
+
+  useEffect(() => {
+    const keepPitch = library.preferences?.preservePitch !== false;
+    for (const el of [audioRef.current, videoRef.current]) {
+      if (!el) continue;
+      try {
+        el.preservesPitch = keepPitch;
+        el.webkitPreservesPitch = keepPitch;
+        el.mozPreservesPitch = keepPitch;
+      } catch {}
+    }
+  }, [library.preferences?.preservePitch, playbackRate, currentTrack?.videoId, mediaMode]);
 
   const rampGain = useCallback((targetGain, durationSec = 0.025) => {
     const gainNode = gainNodeRef.current;
@@ -291,23 +377,29 @@ export function PlayerProvider({ children }) {
     }
   }, []);
 
-  // Update dynamic CSS accent color from cover art or custom accent preference
+  // Update dynamic CSS accent color & multi-stop waveform palette from cover art or custom accent preference
   useEffect(() => {
     const mode = library.preferences?.accentMode || 'adaptive';
     const custom = library.preferences?.customAccent;
     if (mode === 'custom' && custom) {
       setAccentRgb(custom);
+      setAccentPalette([custom, custom]);
       document.documentElement.style.setProperty('--accent', custom);
       return;
     }
     if (!currentTrack) return;
-    const coverSrc = getCoverUrl(currentTrack);
-    extractDominantColor(coverSrc).then((rgb) => {
-      if (libraryRef.current?.preferences?.accentMode === 'custom') return;
+    let cancelled = false;
+    const coverSrc = `${proxyBase || ''}${getCoverUrl(currentTrack)}`;
+    extractAlbumPalette(coverSrc).then(([rgb, sec]) => {
+      if (cancelled || libraryRef.current?.preferences?.accentMode === 'custom') return;
       setAccentRgb(rgb);
+      setAccentPalette([rgb, sec || rgb]);
       document.documentElement.style.setProperty('--accent', rgb);
     });
-  }, [currentTrack?.videoId, currentTrack?.thumbnail, library.preferences?.accentMode, library.preferences?.customAccent]);
+    return () => {
+      cancelled = true;
+    };
+  }, [currentTrack?.videoId, currentTrack?.thumbnail, proxyBase, library.preferences?.accentMode, library.preferences?.customAccent]);
 
   // Sync Discord Rich Presence whenever track or play state changes
   useEffect(() => {
@@ -511,8 +603,11 @@ export function PlayerProvider({ children }) {
                     }
                   : prev
               );
-              extractDominantColor(`${proxyBase}${getCoverUrl({ ...track, thumbnail: song.thumbnail })}`).then(
-                (rgb) => setAccentRgb(rgb)
+              extractAlbumPalette(`${proxyBase}${getCoverUrl({ ...track, thumbnail: song.thumbnail })}`).then(
+                ([rgb, sec]) => {
+                  setAccentRgb(rgb);
+                  setAccentPalette([rgb, sec || rgb]);
+                }
               );
             }
           }
@@ -529,8 +624,11 @@ export function PlayerProvider({ children }) {
                       ? { ...prev, thumbnail: song.thumbnail, album: prev.album || song.album || '' }
                       : prev
                   );
-                  extractDominantColor(`${proxyBase}${getCoverUrl({ ...track, thumbnail: song.thumbnail })}`).then(
-                    (rgb) => setAccentRgb(rgb)
+                  extractAlbumPalette(`${proxyBase}${getCoverUrl({ ...track, thumbnail: song.thumbnail })}`).then(
+                    ([rgb, sec]) => {
+                      setAccentRgb(rgb);
+                      setAccentPalette([rgb, sec || rgb]);
+                    }
                   );
                 }
               })
@@ -1721,6 +1819,7 @@ export function PlayerProvider({ children }) {
       mediaMode,
       videoIntroOffset,
       accentRgb,
+      accentPalette,
       errorMsg,
       toast,
       isOnline,
@@ -1799,6 +1898,7 @@ export function PlayerProvider({ children }) {
       mediaMode,
       videoIntroOffset,
       accentRgb,
+      accentPalette,
       errorMsg,
       toast,
       isOnline,

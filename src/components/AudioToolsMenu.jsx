@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { SlidersHorizontal, Moon, Gauge, Check } from 'lucide-react';
-import { usePlayer } from '../context/PlayerContext';
+import { SlidersHorizontal, Moon, Gauge, Check, Volume2 } from 'lucide-react';
+import { usePlayer, EQ_PRESETS } from '../context/PlayerContext';
 
 const SPEEDS = [0.8, 1, 1.15, 1.25, 1.5];
 const TIMER_OPTIONS = [
@@ -13,11 +13,15 @@ const TIMER_OPTIONS = [
 ];
 
 export default function AudioToolsMenu({ direction = 'up', align = 'right' }) {
-  const { playbackRate, setPlaybackRate, sleepTimer, sleepRemainingMins, setSleepTimer } = usePlayer();
+  const { playbackRate, setPlaybackRate, sleepTimer, sleepRemainingMins, setSleepTimer, library, updatePref } = usePlayer();
   const [open, setOpen] = useState(false);
   const wrapRef = useRef(null);
 
-  const hasActiveSetting = playbackRate !== 1 || Boolean(sleepTimer?.mode);
+  const prefs = library?.preferences || {};
+  const eqPreset = prefs.eqPreset || 'flat';
+  const normOn = Boolean(prefs.volumeNormalization);
+  const keepPitch = prefs.preservePitch !== false;
+  const hasActiveSetting = playbackRate !== 1 || Boolean(sleepTimer?.mode) || eqPreset !== 'flat' || normOn;
 
   useEffect(() => {
     if (!open) return;
@@ -60,14 +64,90 @@ export default function AudioToolsMenu({ direction = 'up', align = 'right' }) {
             align === 'left' ? 'left-0' : 'right-0'
           } ${
             direction === 'up' ? 'bottom-full mb-2.5' : 'top-full mt-2'
-          } w-64 rounded-2xl p-3 z-50 animate-modal-pop space-y-3`}
+          } w-72 rounded-2xl p-3 z-50 animate-modal-pop space-y-3`}
         >
           <div>
-            <div className="flex items-center gap-1.5 px-1 mb-2">
-              <Gauge size={12} className="text-emerald-400" />
-              <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-zinc-400">
-                Playback Speed
-              </p>
+            <div className="flex items-center justify-between px-1 mb-2">
+              <div className="flex items-center gap-1.5">
+                <Volume2 size={12} className="text-emerald-400" />
+                <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-zinc-400">
+                  Equalizer &amp; Sound
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => updatePref({ volumeNormalization: !normOn })}
+                className={`px-2 py-0.5 rounded-md text-[10px] font-semibold transition ${
+                  normOn ? 'bg-emerald-400 text-black' : 'bg-white/[0.07] text-zinc-300 hover:bg-white/[0.14]'
+                }`}
+                title="Level out quiet & loud tracks automatically"
+              >
+                Normalize {normOn ? 'On' : 'Off'}
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-1">
+              {Object.entries(EQ_PRESETS).map(([id, p]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => updatePref({ eqPreset: id })}
+                  className={`px-2 py-1.5 rounded-lg text-[11px] font-semibold text-left truncate transition ${
+                    eqPreset === id
+                      ? 'bg-emerald-400 text-black shadow'
+                      : 'bg-white/[0.05] hover:bg-white/[0.12] text-zinc-300'
+                  }`}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+            {eqPreset === 'custom' && (
+              <div className="mt-2 pt-2 border-t border-white/[0.07] space-y-1.5 px-1">
+                {[
+                  { key: 'eqCustomLow', label: 'Bass', val: Number(prefs.eqCustomLow ?? 0) },
+                  { key: 'eqCustomMid', label: 'Mid', val: Number(prefs.eqCustomMid ?? 0) },
+                  { key: 'eqCustomHigh', label: 'Treble', val: Number(prefs.eqCustomHigh ?? 0) },
+                ].map((b) => (
+                  <div key={b.key} className="flex items-center gap-2 text-[10px]">
+                    <span className="w-10 text-zinc-300 font-semibold">{b.label}</span>
+                    <input
+                      type="range"
+                      min={-12}
+                      max={12}
+                      step={0.5}
+                      value={b.val}
+                      onChange={(e) => updatePref({ eqPreset: 'custom', [b.key]: Number(e.target.value) })}
+                      className="flex-1 accent-emerald-400 cursor-pointer"
+                    />
+                    <span className="w-10 text-right font-mono text-zinc-300">
+                      {b.val > 0 ? `+${b.val}` : b.val}dB
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="pt-2.5 border-t border-white/[0.08]">
+            <div className="flex items-center justify-between px-1 mb-2">
+              <div className="flex items-center gap-1.5">
+                <Gauge size={12} className="text-emerald-400" />
+                <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-zinc-400">
+                  Playback Speed
+                </p>
+              </div>
+              {playbackRate !== 1 && (
+                <button
+                  type="button"
+                  onClick={() => updatePref({ preservePitch: !keepPitch })}
+                  className={`px-2 py-0.5 rounded-md text-[10px] font-semibold transition ${
+                    !keepPitch ? 'bg-emerald-400 text-black' : 'bg-white/[0.07] text-zinc-300 hover:bg-white/[0.14]'
+                  }`}
+                  title="Shift pitch naturally with speed (Slowed / Nightcore)"
+                >
+                  {keepPitch ? 'Keep Pitch' : 'Tape Pitch'}
+                </button>
+              )}
             </div>
             <div className="grid grid-cols-5 gap-1">
               {SPEEDS.map((r) => (

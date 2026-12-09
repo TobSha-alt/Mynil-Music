@@ -98,6 +98,12 @@ export default function HomeView({ onOpenArtist, onOpenAlbum, onOpenPlaylist, on
   };
 
   const quickHistory = library.history.slice(0, 6);
+  const prefs = library.preferences || {};
+  const showMoodChips = prefs.homeShowMoodChips !== false;
+  const showJumpBackIn = prefs.homeShowJumpBackIn !== false;
+  const showFollowedArtists = prefs.homeShowFollowedArtists !== false;
+  const showSessionMixes = prefs.homeShowSessionMixes !== false;
+  const showRecommendations = prefs.homeShowRecommendations !== false;
 
   return (
     <div className="relative min-h-full pb-12 animate-view-enter">
@@ -132,21 +138,23 @@ export default function HomeView({ onOpenArtist, onOpenAlbum, onOpenPlaylist, on
           </div>
 
           {/* Quick Vibe Chips */}
-          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
-            {MOOD_CHIPS.map((m) => (
-              <button
-                key={m.label}
-                onClick={() => onNavigate({ name: 'search', query: m.query })}
-                className="shrink-0 px-3.5 py-1.5 rounded-full bg-white/[0.05] hover:bg-white/[0.12] border border-white/[0.07] hover:border-white/[0.16] text-xs font-semibold text-zinc-300 hover:text-white transition-all duration-150 active:scale-95"
-              >
-                {m.label}
-              </button>
-            ))}
-          </div>
+          {showMoodChips && (
+            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+              {MOOD_CHIPS.map((m) => (
+                <button
+                  key={m.label}
+                  onClick={() => onNavigate({ name: 'search', query: m.query })}
+                  className="shrink-0 px-3.5 py-1.5 rounded-full bg-white/[0.05] hover:bg-white/[0.12] border border-white/[0.07] hover:border-white/[0.16] text-xs font-semibold text-zinc-300 hover:text-white transition-all duration-150 active:scale-95"
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Jump Back In Grid */}
-        {quickHistory.length > 0 && (
+        {showJumpBackIn && quickHistory.length > 0 && (
           <section>
             <h2 className="text-lg font-bold text-white mb-3.5">Jump Back In</h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -191,7 +199,7 @@ export default function HomeView({ onOpenArtist, onOpenAlbum, onOpenPlaylist, on
         )}
 
         {/* Followed Artists */}
-        {library.followedArtists.length > 0 && (
+        {showFollowedArtists && library.followedArtists.length > 0 && (
           <section>
             <div className="flex items-center justify-between mb-3.5">
               <h2 className="text-lg font-bold text-white">Artists You Follow</h2>
@@ -211,7 +219,7 @@ export default function HomeView({ onOpenArtist, onOpenAlbum, onOpenPlaylist, on
         )}
 
         {/* Dynamic Session Playlists */}
-        {sessionMixes.length > 0 && (
+        {showSessionMixes && sessionMixes.length > 0 && (
           <section>
             <div className="flex items-center justify-between mb-4">
               <div className="flex items-center gap-2">
@@ -265,7 +273,7 @@ export default function HomeView({ onOpenArtist, onOpenAlbum, onOpenPlaylist, on
         )}
 
         {/* Live YouTube Music Shelves */}
-        {loading ? (
+        {showRecommendations && (loading ? (
           <div className="space-y-8">
             {[0, 1].map((s) => (
               <div key={s}>
@@ -433,7 +441,7 @@ export default function HomeView({ onOpenArtist, onOpenAlbum, onOpenPlaylist, on
               </section>
             );
           })
-        )}
+        ))}
       </div>
     </div>
   );

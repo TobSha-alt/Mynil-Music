@@ -242,3 +242,16 @@ body {
 .animate-aurora-3 {
   animation: aurora-drift-3 15s ease-in-out infinite;
 }
+
+
+/* Kinetic lyric view */
+@keyframes kineticIn {
+  0% { opacity: 0; transform: translate3d(0, 26px, 0) scale(0.96); filter: blur(10px); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); filter: blur(0); }
+}
+@keyframes kineticGhost {
+  0% { opacity: 1; transform: translate3d(0, -50%, 0) scale(1); }
+  100% { opacity: 0; transform: translate3d(0, -78%, 0) scale(1.08); }
+}
+.kinetic-line { animation: kineticIn 520ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.kinetic-ghost { animation: kineticGhost 900ms ease-out both; }

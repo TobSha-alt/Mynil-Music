@@ -138,6 +138,41 @@ function isNonMusicContent({ pageType = '', browseId = '', videoType = '', rawSu
   return false;
 }
 
+// Only ever surface listener counts (Spotify monthly listeners / YTM monthly
+// listeners) — never YouTube channel subscribers or view counts.
+function extractListenerCount(text) {
+  const m = String(text || '').match(/(\d[\d.,]*\s*[KMBkmb]?\+?\s*(?:monthly\s+)?listeners?\b)/i);
+  return m ? m[1].replace(/\s+/g, ' ').trim() : '';
+}
+
+// True when an item was classified as an artist only via the loose UC-channel
+// fallback (no explicit MUSIC_PAGE_TYPE_ARTIST). These are unverified profiles
+// and must be confirmed against Spotify before being shown.
+function isChannelFallbackArtist(item) {
+  return Boolean(item && item.kind === 'artist' && item.artistViaChannelFallback);
+}
+
+async function enrichArtistItems(items, { limit = 12 } = {}) {
+  if (!Array.isArray(items) || items.length === 0) return items;
+  const artistItems = items.filter((a) => a && a.kind === 'artist');
+  const targets = artistItems.slice(0, limit);
+  const extraFallback = artistItems.filter((a) => isChannelFallbackArtist(a) && !targets.includes(a));
+  await Promise.all(
+    [...targets, ...extraFallback].map(async (a) => {
+      const b = await spotify.getArtistSpotifyBundle(a.name).catch(() => null);
+      if (b?.avatarUrl) a.thumbnail = b.avatarUrl;
+      if (b?.monthlyListeners) a.subscribers = b.monthlyListeners;
+      if (isChannelFallbackArtist(a) && !(b?.monthlyListeners || b?.spotifyId)) {
+        a.__dropArtist = true;
+      }
+    })
+  );
+  for (let i = items.length - 1; i >= 0; i--) {
+    if (items[i]?.__dropArtist) items.splice(i, 1);
+  }
+  return items;
+}
+
 function parseResponsiveItem(renderer, forcedType = null) {
   if (!renderer) return null;
   const flexCols = renderer.flexColumns || [];
@@ -175,8 +210,13 @@ function parseResponsiveItem(renderer, forcedType = null) {
   if (isNonMusicContent({ pageType, browseId, videoType, rawSub })) return null;
 
   let type = forcedType;
+  let channelFallbackArtist = false;
   if (!type) {
-    if (pageType === 'MUSIC_PAGE_TYPE_ARTIST' || browseId?.startsWith('UC')) type = 'artist';
+    if (pageType === 'MUSIC_PAGE_TYPE_ARTIST') type = 'artist';
+    else if (!pageType && browseId?.startsWith('UC')) {
+      type = 'artist';
+      channelFallbackArtist = true;
+    }
     else if (pageType === 'MUSIC_PAGE_TYPE_ALBUM' || browseId?.startsWith('MPRE')) type = 'album';
     else if (pageType === 'MUSIC_PAGE_TYPE_PLAYLIST' || browseId?.startsWith('VL')) type = 'playlist';
     else if (videoId) {
@@ -192,8 +232,9 @@ function parseResponsiveItem(renderer, forcedType = null) {
       id: browseId,
       name: title,
       subtitle: rawSub || 'Artist',
-      subscribers: meta.views || rawSub.replace(/^Artist\s*•\s*/i, ''),
+      subscribers: extractListenerCount(rawSub) || extractListenerCount(meta.views),
       thumbnail: thumb,
+      ...(channelFallbackArtist ? { artistViaChannelFallback: true } : {}),
     };
   }
 
@@ -266,14 +307,17 @@ function parseTwoRowItem(renderer) {
 
   if (isNonMusicContent({ pageType, browseId, videoType, rawSub })) return null;
 
-  if (pageType === 'MUSIC_PAGE_TYPE_ARTIST' || browseId?.startsWith('UC')) {
+  const channelFallbackArtist =
+    pageType !== 'MUSIC_PAGE_TYPE_ARTIST' && !pageType && browseId?.startsWith('UC');
+  if (pageType === 'MUSIC_PAGE_TYPE_ARTIST' || channelFallbackArtist) {
     return {
       kind: 'artist',
       id: browseId,
       name: title,
       subtitle: rawSub || 'Artist',
-      subscribers: rawSub,
+      subscribers: extractListenerCount(rawSub),
       thumbnail: thumb,
+      ...(channelFallbackArtist ? { artistViaChannelFallback: true } : {}),
     };
   }
 
@@ -345,6 +389,7 @@ async function getSuggestions(input) {
       }
     }
   }
+  await enrichArtistItems(items, { limit: 5 });
   return { queries: queries.slice(0, 7), items: items.slice(0, 5) };
 }
 
@@ -384,13 +429,7 @@ async function search(query, filter = 'all') {
       return { items: await spotify.enrichTracksWithSpotifyStreams(items) };
     }
     if (filter === 'artists') {
-      await Promise.all(
-        items.slice(0, 12).map(async (a) => {
-          const bundle = await spotify.getArtistSpotifyBundle(a.name).catch(() => null);
-          if (bundle?.avatarUrl) a.thumbnail = bundle.avatarUrl;
-          if (bundle?.monthlyListeners) a.subscribers = bundle.monthlyListeners;
-        })
-      );
+      await enrichArtistItems(items, { limit: 12 });
     }
     return { items };
   }
@@ -437,14 +476,15 @@ async function search(query, filter = 'all') {
 
       if (isNonMusicContent({ pageType, browseId, videoType, rawSub })) {
         // Skip podcast/episode/audiobook top results
-      } else if (browseId?.startsWith('UC')) {
+      } else if (pageType === 'MUSIC_PAGE_TYPE_ARTIST' || (!pageType && browseId?.startsWith('UC'))) {
         topResult = {
           kind: 'artist',
           id: browseId,
           name: title,
           subtitle: rawSub,
-          subscribers: meta.views || rawSub.replace(/^Artist\s*•\s*/i, ''),
+          subscribers: extractListenerCount(rawSub) || extractListenerCount(meta.views),
           thumbnail: thumb,
+          ...(!pageType && browseId?.startsWith('UC') ? { artistViaChannelFallback: true } : {}),
         };
       } else if (browseId?.startsWith('MPRE')) {
         topResult = {
@@ -545,15 +585,7 @@ async function search(query, filter = 'all') {
     );
   }
   if (artists.length > 0) {
-    enrichTasks.push(
-      Promise.all(
-        artists.slice(0, 8).map(async (a) => {
-          const b = await spotify.getArtistSpotifyBundle(a.name).catch(() => null);
-          if (b?.avatarUrl) a.thumbnail = b.avatarUrl;
-          if (b?.monthlyListeners) a.subscribers = b.monthlyListeners;
-        })
-      )
-    );
+    enrichTasks.push(enrichArtistItems(artists, { limit: 8 }));
   }
   await Promise.all(enrichTasks);
 
@@ -616,13 +648,7 @@ async function getHome() {
     }
   }
   await Promise.all([
-    Promise.all(
-      artistCards.slice(0, 12).map(async (a) => {
-        const b = await spotify.getArtistSpotifyBundle(a.name).catch(() => null);
-        if (b?.avatarUrl) a.thumbnail = b.avatarUrl;
-        if (b?.monthlyListeners) a.subscribers = b.monthlyListeners;
-      })
-    ),
+    enrichArtistItems(artistCards, { limit: 12 }),
     spotify.enrichTracksWithSpotifyStreams(trackItems).then((enriched) => {
       for (let i = 0; i < trackItems.length; i++) {
         if (enriched[i]?.spotifyStreams) {
@@ -631,6 +657,10 @@ async function getHome() {
       }
     }).catch(() => {}),
   ]);
+  // Drop unverified non-music profiles from the shelves themselves
+  for (const s of shelves) {
+    s.items = s.items.filter((it) => !it.__dropArtist);
+  }
   return { shelves };
 }
 
@@ -771,14 +801,9 @@ async function getArtist(browseId) {
   });
   const enrichedTopSongs = await spotify.enrichTracksWithSpotifyStreams(mappedTopSongs, name).catch(() => mappedTopSongs);
 
-  // Ensure ALL related artists have crisp working portraits + Spotify monthly listeners
-  await Promise.all(
-    relatedArtists.slice(0, 10).map(async (ra) => {
-      const b = await spotify.getArtistSpotifyBundle(ra.name).catch(() => null);
-      if (b?.avatarUrl) ra.thumbnail = b.avatarUrl;
-      if (b?.monthlyListeners) ra.subscribers = b.monthlyListeners;
-    })
-  );
+  // Ensure ALL related artists have crisp working portraits + Spotify monthly listeners,
+  // and drop any unverified non-music profiles
+  await enrichArtistItems(relatedArtists, { limit: 10 });
 
   return {
     id: browseId,

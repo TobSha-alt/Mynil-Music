@@ -13,6 +13,8 @@
     "dev:vite": "vite",
     "dev": "concurrently -k --success first \"npm:dev:server\" \"npm:dev:vite\"",
     "build": "vite build",
+    "build:mono": "vite build --config vite.mono.config.js",
+    "build:all": "npm run build && npm run build:mono",
     "build:win": "dotnet publish native/windows/Sona.csproj -c Release -r win-x64 --no-self-contained -o Mynil-win",
     "start": "npm run build && node -e \"const {spawn}=require('child_process');const cmd=process.platform==='win32'?'Mynil-win\\\\Mynil.exe':'open';const args=process.platform==='win32'?[]:['./Mynil.app'];spawn(cmd,args,{detached:true,stdio:'ignore'}).unref();\""
   },

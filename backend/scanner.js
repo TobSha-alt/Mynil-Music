@@ -32,9 +32,11 @@ class StatsScanner {
       }
     } catch {}
 
-    // Check shortly after startup, then periodically every 6 hours
+    // Sync stats on every app launch, then re-check periodically every 6 hours
     setTimeout(() => {
-      this.checkAndScanIfDue().catch(() => {});
+      if (store.state.preferences?.autoMonthlyScan !== false) {
+        this.runScan().catch(() => {});
+      }
     }, 8000);
 
     if (this.timer) clearInterval(this.timer);

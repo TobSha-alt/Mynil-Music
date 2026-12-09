@@ -389,6 +389,36 @@ async function getLyrics({ videoId = '', title = '', artist = '', album = '', du
     }
   }
 
+  // NetEase carries officially timed lyrics that usually match the streaming
+  // release — often better synced than community LRCs on niche tracks
+  if (title) {
+    try {
+      const ne = await require('./netease').getSyncedLyrics({
+        title,
+        artist,
+        album,
+        duration: durSec,
+      });
+      if (ne?.lines?.length) {
+        const neDurDiff = durSec > 0 && ne.durationSec > 0 ? Math.abs(ne.durationSec - durSec) : 999;
+        const lrDurDiff =
+          durSec > 0 && result.matchedDuration > 0 ? Math.abs(result.matchedDuration - durSec) : 999;
+        if (!result.synced || neDurDiff + 1.25 < lrDurDiff) {
+          result = {
+            synced: true,
+            lines: ne.lines,
+            lyrics: ne.lines
+              .filter((l) => !l.isInstrumental)
+              .map((l) => l.text)
+              .join('\n'),
+            source: 'Synced via NetEase',
+            matchedDuration: ne.durationSec,
+          };
+        }
+      }
+    } catch {}
+  }
+
   if (!result.synced && lrcHit?.plainLyrics) {
     result = {
       synced: false,

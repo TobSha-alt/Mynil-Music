@@ -43,6 +43,7 @@ export default function TrackRow({
   const isCurrentPlaying = isCurrent && isPlaying;
   const isLiked = isTrackLiked(track);
   const streamCount = library.playCounts?.[track.videoId] || 0;
+  const isDense = compact || library.preferences?.trackDensity === 'compact';
 
   const handlePlay = (e) => {
     e?.stopPropagation();
@@ -67,7 +68,7 @@ export default function TrackRow({
       onDoubleClick={handlePlay}
       onClick={handlePlay}
       className={`group relative flex items-center rounded-xl cursor-pointer transition-all duration-200 ${
-        compact ? 'gap-2.5 px-3 py-2' : 'gap-3.5 px-3.5 py-2.5'
+        isDense ? 'gap-2.5 px-3 py-1.5' : 'gap-3.5 px-3.5 py-2.5'
       } ${unavailableOffline ? 'opacity-40' : ''} ${
         isCurrent
           ? 'bg-white/[0.09] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] ring-1 ring-white/10'
@@ -102,7 +103,7 @@ export default function TrackRow({
       {showArtwork && (
         <div
           className={`relative ${
-            compact ? 'w-10 h-10' : 'w-11 h-11'
+            isDense ? 'w-9 h-9' : 'w-11 h-11'
           } rounded-lg overflow-hidden bg-zinc-800 shrink-0 shadow-md ring-1 ring-white/10`}
         >
           <CoverArt

@@ -55,7 +55,6 @@ export default function PlayerBar({ onOpenArtist }) {
 
   const [hoverRatio, setHoverRatio] = useState(null);
   const [dragRatio, setDragRatio] = useState(null);
-  const [showRemaining, setShowRemaining] = useState(false);
   const [heartPop, setHeartPop] = useState(false);
   const progressRef = useRef(null);
   const fillRef = useRef(null);
@@ -63,6 +62,7 @@ export default function PlayerBar({ onOpenArtist }) {
   const volRef = useRef(null);
 
   const prefs = library.preferences;
+  const showRemaining = Boolean(prefs.showRemainingTime);
   const isLiked = currentTrack ? isTrackLiked(currentTrack) : false;
   const pct =
     dragRatio != null
@@ -326,7 +326,7 @@ export default function PlayerBar({ onOpenArtist }) {
               )}
             </div>
             <button
-              onClick={() => setShowRemaining((r) => !r)}
+              onClick={() => updatePref({ showRemainingTime: !showRemaining })}
               className="w-11 text-left text-[11px] font-mono tabular-nums text-zinc-400 hover:text-white transition"
               title="Toggle remaining time"
             >

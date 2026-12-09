@@ -23,6 +23,7 @@ import {
   Trophy,
   HardDrive,
   AlertTriangle,
+  Layout,
 } from 'lucide-react';
 import { usePlayer, EQ_PRESETS } from '../context/PlayerContext';
 import { BACKDROP_PRESETS } from '../components/PlayingBackdrop';
@@ -61,6 +62,7 @@ const SPEED_OPTIONS = [0.75, 1, 1.25, 1.5, 2];
 const VISUALIZER_STYLES = [
   { id: 'bars', label: 'Classic Bars' },
   { id: 'mirror', label: 'Mirrored Wave' },
+  { id: 'wave', label: 'Smooth Wave' },
   { id: 'minimal', label: 'Minimal Peaks' },
 ];
 
@@ -68,7 +70,10 @@ const LYRIC_SIZES = [
   { id: 'compact', label: 'Compact' },
   { id: 'normal', label: 'Balanced' },
   { id: 'large', label: 'Large' },
+  { id: 'xl', label: 'Extra Large' },
 ];
+
+const SEEK_STEPS = [3, 5, 10, 15, 30];
 
 const LYRIC_ALIGNS = [
   { id: 'left', label: 'Left Aligned' },
@@ -79,7 +84,8 @@ const IS_MAC = typeof navigator !== 'undefined' && /mac/i.test(navigator.platfor
 
 const SHORTCUTS = [
   { key: 'Space', label: 'Play / Pause' },
-  { key: '← / →', label: 'Seek ±5s' },
+  { key: '← / →', label: 'Seek ±Step' },
+  { key: '↑ / ↓', label: 'Volume ±5%' },
   { key: 'Shift + ← / →', label: 'Prev / Next' },
   { key: 'M', label: 'Mute' },
   { key: 'L', label: 'Lyrics Drawer' },
@@ -274,6 +280,15 @@ export default function SettingsView() {
   const autoTheaterOnPlay = Boolean(prefs.autoTheaterOnPlay);
   const keyboardShortcuts = prefs.keyboardShortcuts !== false;
   const eqPreset = prefs.eqPreset || 'flat';
+  const eqCustomLow = Number(prefs.eqCustomLow ?? 0);
+  const eqCustomMid = Number(prefs.eqCustomMid ?? 0);
+  const eqCustomHigh = Number(prefs.eqCustomHigh ?? 0);
+  const volumeNormalization = Boolean(prefs.volumeNormalization);
+  const preservePitch = prefs.preservePitch !== false;
+  const seekStepSec = Number(prefs.seekStepSec || 5);
+  const trackDensity = prefs.trackDensity || 'comfortable';
+  const showRemainingTime = Boolean(prefs.showRemainingTime);
+  const visualizerAggression = Number(prefs.visualizerAggression ?? 1.0);
   const syncOffset = Number(prefs.lyricSyncOffset || 0);
   const activeBackdrop = prefs.backdrop || 'aurora';
 
@@ -331,6 +346,20 @@ export default function SettingsView() {
       restoreLastTrack: true,
       autoTheaterOnPlay: false,
       keyboardShortcuts: true,
+      eqCustomLow: 0,
+      eqCustomMid: 0,
+      eqCustomHigh: 0,
+      volumeNormalization: false,
+      preservePitch: true,
+      seekStepSec: 5,
+      trackDensity: 'comfortable',
+      showRemainingTime: false,
+      visualizerAggression: 1.0,
+      homeShowMoodChips: true,
+      homeShowJumpBackIn: true,
+      homeShowFollowedArtists: true,
+      homeShowSessionMixes: true,
+      homeShowRecommendations: true,
     });
     showToast?.('Settings reset to defaults');
   };
@@ -582,8 +611,8 @@ export default function SettingsView() {
           </div>
 
           <ToggleRow
-            title="Auto-Scan Every Month (30 Days)"
-            description="Automatically refresh followers, monthly listeners, and stream counts across your library"
+            title="Auto-Sync Stats"
+            description="Refresh followers, monthly listeners, and stream counts on every launch and every 30 days"
             checked={prefs.autoMonthlyScan !== false}
             onChange={(v) => updatePref({ autoMonthlyScan: v })}
           />
@@ -637,6 +666,61 @@ export default function SettingsView() {
                 );
               })}
             </div>
+          </div>
+
+          {eqPreset === 'custom' && (
+            <div className="p-4 rounded-xl bg-white/[0.03] border border-white/25 space-y-3">
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-bold text-white">Custom 3-Band Equalizer (±12 dB)</p>
+                <button
+                  type="button"
+                  onClick={() => updatePref({ eqCustomLow: 0, eqCustomMid: 0, eqCustomHigh: 0 })}
+                  className="text-[11px] font-semibold text-zinc-400 hover:text-white transition"
+                >
+                  Flatten (0 dB)
+                </button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                {[
+                  { key: 'eqCustomLow', label: 'Bass (110 Hz)', val: eqCustomLow },
+                  { key: 'eqCustomMid', label: 'Mids (1.0 kHz)', val: eqCustomMid },
+                  { key: 'eqCustomHigh', label: 'Treble (7.5 kHz)', val: eqCustomHigh },
+                ].map((band) => (
+                  <div key={band.key} className="space-y-1.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold text-zinc-200">{band.label}</span>
+                      <span className="font-mono tabular-nums text-white">
+                        {band.val > 0 ? `+${band.val.toFixed(1)}` : band.val.toFixed(1)} dB
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={-12}
+                      max={12}
+                      step={0.5}
+                      value={band.val}
+                      onChange={(e) => updatePref({ eqPreset: 'custom', [band.key]: Number(e.target.value) })}
+                      className="w-full accent-white cursor-pointer"
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <ToggleRow
+              title="Smart Volume Normalization"
+              description="Level out quiet older masters and loud modern tracks automatically"
+              checked={volumeNormalization}
+              onChange={(v) => updatePref({ volumeNormalization: v })}
+            />
+            <ToggleRow
+              title="Keep Original Pitch at Non-1× Speed"
+              description="Turn off for natural vinyl/tape pitch shift (slowed+reverb / nightcore feel)"
+              checked={preservePitch}
+              onChange={(v) => updatePref({ preservePitch: v })}
+            />
           </div>
 
           <div className="flex items-center justify-between gap-4 py-3 px-4 rounded-xl bg-white/[0.03] border border-white/[0.06] flex-wrap">
@@ -1016,25 +1100,53 @@ export default function SettingsView() {
           />
 
           {visualizer && (
-            <div className="flex items-center justify-between gap-4 py-3 px-4 rounded-xl bg-white/[0.03] border border-white/[0.06] flex-wrap">
-              <div>
-                <p className="text-sm font-semibold text-white">Visualizer Style</p>
-                <p className="text-xs text-zinc-400 mt-0.5">Choose how the live audio spectrum renders</p>
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-4 py-3 px-4 rounded-xl bg-white/[0.03] border border-white/[0.06] flex-wrap">
+                <div>
+                  <p className="text-sm font-semibold text-white">Visualizer Style</p>
+                  <p className="text-xs text-zinc-400 mt-0.5">Choose how the live audio spectrum renders</p>
+                </div>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  {VISUALIZER_STYLES.map((st) => (
+                    <button
+                      key={st.id}
+                      onClick={() => updatePref({ visualizerStyle: st.id })}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                        visualizerStyle === st.id
+                          ? 'bg-white text-black shadow'
+                          : 'bg-white/[0.07] text-zinc-300 hover:bg-white/[0.14]'
+                      }`}
+                    >
+                      {st.label}
+                    </button>
+                  ))}
+                </div>
               </div>
-              <div className="flex items-center gap-1.5">
-                {VISUALIZER_STYLES.map((st) => (
-                  <button
-                    key={st.id}
-                    onClick={() => updatePref({ visualizerStyle: st.id })}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
-                      visualizerStyle === st.id
-                        ? 'bg-white text-black shadow'
-                        : 'bg-white/[0.07] text-zinc-300 hover:bg-white/[0.14]'
-                    }`}
-                  >
-                    {st.label}
-                  </button>
-                ))}
+
+              <div className="py-3 px-4 rounded-xl bg-white/[0.03] border border-white/[0.06] space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <div>
+                    <p className="text-sm font-semibold text-white">Visualizer Reactivity</p>
+                    <p className="text-xs text-zinc-400 mt-0.5">Control how punchy the waveform responds to drums and vocals</p>
+                  </div>
+                  <span className="font-mono tabular-nums text-white bg-white/10 px-2 py-0.5 rounded-md">
+                    {visualizerAggression.toFixed(2)}×
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0.5}
+                  max={2.4}
+                  step={0.1}
+                  value={visualizerAggression}
+                  onChange={(e) => updatePref({ visualizerAggression: Number(e.target.value) })}
+                  className="w-full accent-white cursor-pointer"
+                />
+                <div className="flex justify-between text-[10px] text-zinc-500">
+                  <span>Gentle (0.5×)</span>
+                  <span>Balanced (1.0×)</span>
+                  <span>Hyper-reactive (2.4×)</span>
+                </div>
               </div>
             </div>
           )}
@@ -1068,6 +1180,150 @@ export default function SettingsView() {
                   </button>
                 );
               })}
+            </div>
+          </div>
+        </section>
+
+        {/* Lyrics View Switcher */}
+        <section className="rounded-2xl bg-white/[0.025] border border-white/[0.07] p-5 space-y-3">
+          <div className="flex items-center gap-2">
+            <Mic2 size={17} className="text-emerald-400" />
+            <h2 className="text-base font-bold text-white">Fullscreen Lyrics View</h2>
+          </div>
+          <p className="text-xs text-zinc-400">Choose how the fullscreen player (F) shows lyrics and artwork.</p>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
+            {[
+              { id: 'split', label: 'Split', desc: 'Artwork left, scrolling lyrics right' },
+              { id: 'kinetic', label: 'Kinetic', desc: 'Huge bold lines with ghost echo + framed art' },
+              { id: 'album', label: 'Album Only', desc: 'Large artwork with waveform' },
+              { id: 'lyrics', label: 'Lyrics Only', desc: 'Distraction-free scrolling lyrics' },
+            ].map((v) => {
+              const active = (prefs.theaterLayout || 'split') === v.id;
+              return (
+                <button
+                  key={v.id}
+                  type="button"
+                  onClick={() => updatePref({ theaterLayout: v.id, theaterLyricsFocus: v.id === 'lyrics' })}
+                  className={`text-left p-3 rounded-xl border transition-all ${
+                    active ? 'bg-white/[0.1] border-white/50 shadow-md' : 'bg-white/[0.03] hover:bg-white/[0.07] border-white/[0.06]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-sm font-bold text-white">{v.label}</p>
+                    {active && <Check size={13} className="text-white shrink-0" />}
+                  </div>
+                  <p className="text-[11px] text-zinc-400 mt-1">{v.desc}</p>
+                </button>
+              );
+            })}
+          </div>
+          <button
+            type="button"
+            onClick={() => { updatePref({ theaterLayout: 'kinetic', theaterLyricsFocus: false, autoTheaterOnPlay: true }); showToast?.('Kinetic view enabled'); }}
+            className="px-3.5 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-xs font-semibold text-zinc-200 transition"
+          >
+            Switch to Kinetic View
+          </button>
+        </section>
+
+        {/* Interface, Player Bar & Home Feed Layout */}
+        <section className="rounded-2xl bg-white/[0.025] border border-white/[0.07] p-5 space-y-4">
+          <div className="flex items-center gap-2">
+            <Layout size={17} className="text-white" />
+            <h2 className="text-base font-bold text-white">Interface &amp; Home Feed Layout</h2>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div className="flex items-center justify-between gap-3 py-3 px-4 rounded-xl bg-white/[0.03] border border-white/[0.06]">
+              <div>
+                <p className="text-sm font-semibold text-white">Track List Density</p>
+                <p className="text-xs text-zinc-400 mt-0.5">Fit more songs on screen in playlists &amp; albums</p>
+              </div>
+              <div className="flex items-center gap-1">
+                {[
+                  { id: 'comfortable', label: 'Comfortable' },
+                  { id: 'compact', label: 'Compact' },
+                ].map((d) => (
+                  <button
+                    key={d.id}
+                    type="button"
+                    onClick={() => updatePref({ trackDensity: d.id })}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${
+                      trackDensity === d.id
+                        ? 'bg-white text-black'
+                        : 'bg-white/[0.07] text-zinc-300 hover:bg-white/[0.14]'
+                    }`}
+                  >
+                    {d.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-3 py-3 px-4 rounded-xl bg-white/[0.03] border border-white/[0.06]">
+              <div>
+                <p className="text-sm font-semibold text-white">Arrow-Key Seek Step</p>
+                <p className="text-xs text-zinc-400 mt-0.5">Seconds skipped per ← / → keypress</p>
+              </div>
+              <div className="flex items-center gap-1">
+                {SEEK_STEPS.map((sec) => (
+                  <button
+                    key={sec}
+                    type="button"
+                    onClick={() => updatePref({ seekStepSec: sec })}
+                    className={`px-2 py-1 rounded-lg text-[11px] font-mono font-semibold transition ${
+                      seekStepSec === sec
+                        ? 'bg-white text-black'
+                        : 'bg-white/[0.07] text-zinc-300 hover:bg-white/[0.14]'
+                    }`}
+                  >
+                    {sec}s
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <ToggleRow
+            title="Show Remaining Track Time (-0:00)"
+            description="Display countdown time remaining on the player bar instead of total track length"
+            checked={showRemainingTime}
+            onChange={(v) => updatePref({ showRemainingTime: v })}
+          />
+
+          <div className="pt-1 space-y-2">
+            <p className="text-xs font-semibold text-zinc-300">Visible Home Screen Sections</p>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+              <ToggleRow
+                title="Quick Vibe / Genre Chips"
+                description="Top row of one-click mood & genre shortcuts"
+                checked={prefs.homeShowMoodChips !== false}
+                onChange={(v) => updatePref({ homeShowMoodChips: v })}
+              />
+              <ToggleRow
+                title="Jump Back In"
+                description="6-card quick grid of your most recent listens"
+                checked={prefs.homeShowJumpBackIn !== false}
+                onChange={(v) => updatePref({ homeShowJumpBackIn: v })}
+              />
+              <ToggleRow
+                title="Artists You Follow"
+                description="Quick access row for your followed artists"
+                checked={prefs.homeShowFollowedArtists !== false}
+                onChange={(v) => updatePref({ homeShowFollowedArtists: v })}
+              />
+              <ToggleRow
+                title="Made For You This Session"
+                description="Auto-curated session playlists tailored to your library"
+                checked={prefs.homeShowSessionMixes !== false}
+                onChange={(v) => updatePref({ homeShowSessionMixes: v })}
+              />
+              <ToggleRow
+                title="Recommendations & Discovery Shelves"
+                description="Based on last listened, Deep Cuts, and featured shelves"
+                checked={prefs.homeShowRecommendations !== false}
+                onChange={(v) => updatePref({ homeShowRecommendations: v })}
+              />
             </div>
           </div>
         </section>

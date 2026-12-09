@@ -28,6 +28,7 @@ function AppShell() {
     seek,
     next,
     prev,
+    setVolume,
     toggleMute,
     theaterOpen,
     setTheaterOpen,
@@ -122,17 +123,24 @@ function AppShell() {
 
       if (typing || library.preferences?.keyboardShortcuts === false) return;
 
+      const seekStep = Math.max(1, Math.min(60, Number(library.preferences?.seekStepSec) || 5));
       if (e.code === 'Space') {
         e.preventDefault();
         togglePlay();
       } else if (e.code === 'ArrowRight') {
         e.preventDefault();
         if (e.shiftKey) next();
-        else seek((audioRef.current?.currentTime || 0) + 5);
+        else seek((audioRef.current?.currentTime || 0) + seekStep);
       } else if (e.code === 'ArrowLeft') {
         e.preventDefault();
         if (e.shiftKey) prev();
-        else seek((audioRef.current?.currentTime || 0) - 5);
+        else seek((audioRef.current?.currentTime || 0) - seekStep);
+      } else if (e.code === 'ArrowUp' && !e.altKey) {
+        e.preventDefault();
+        setVolume(Math.min(1, (library.preferences?.volume ?? 0.85) + 0.05));
+      } else if (e.code === 'ArrowDown' && !e.altKey) {
+        e.preventDefault();
+        setVolume(Math.max(0, (library.preferences?.volume ?? 0.85) - 0.05));
       } else if (!e.metaKey && !e.ctrlKey && e.key.toLowerCase() === 'm') {
         e.preventDefault();
         toggleMute();
@@ -155,11 +163,14 @@ function AppShell() {
     seek,
     next,
     prev,
+    setVolume,
     toggleMute,
     theaterOpen,
     setTheaterOpen,
     setRightDrawer,
     library.preferences?.keyboardShortcuts,
+    library.preferences?.seekStepSec,
+    library.preferences?.volume,
   ]);
 
   return (
