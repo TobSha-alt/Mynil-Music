@@ -383,17 +383,16 @@ export function PlayerProvider({ children }) {
     const custom = library.preferences?.customAccent;
     if (mode === 'custom' && custom) {
       setAccentRgb(custom);
-      setAccentPalette([custom, custom]);
       document.documentElement.style.setProperty('--accent', custom);
-      return;
     }
     if (!currentTrack) return;
     let cancelled = false;
     const coverSrc = `${proxyBase || ''}${getCoverUrl(currentTrack)}`;
     extractAlbumPalette(coverSrc).then(([rgb, sec]) => {
-      if (cancelled || libraryRef.current?.preferences?.accentMode === 'custom') return;
-      setAccentRgb(rgb);
+      if (cancelled) return;
       setAccentPalette([rgb, sec || rgb]);
+      if (libraryRef.current?.preferences?.accentMode === 'custom') return;
+      setAccentRgb(rgb);
       document.documentElement.style.setProperty('--accent', rgb);
     });
     return () => {

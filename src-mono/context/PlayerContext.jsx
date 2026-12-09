@@ -383,23 +383,22 @@ export function PlayerProvider({ children }) {
     const custom = library.preferences?.customAccent;
     if (mode === 'custom' && custom) {
       setAccentRgb(custom);
-      setAccentPalette([custom, custom]);
       document.documentElement.style.setProperty('--accent', custom);
-      return;
     }
     if (!currentTrack) return;
     let cancelled = false;
     const coverSrc = `${proxyBase || ''}${getCoverUrl(currentTrack)}`;
     extractDominantColor(coverSrc).then((rgb) => {
-      if (cancelled || libraryRef.current?.preferences?.accentMode === 'custom') return;
+      if (cancelled) return;
       const [r = 244, g = 244, b = 245] = String(rgb || '')
         .split(',')
         .map((n) => Number(n.trim()) || 0);
       const mono = Math.max(220, Math.min(248, Math.round(0.299 * r + 0.587 * g + 0.114 * b + 90)));
       const monoSec = Math.max(165, mono - 48);
       const monoRgb = `${mono}, ${mono}, ${mono}`;
-      setAccentRgb(monoRgb);
       setAccentPalette([monoRgb, `${monoSec}, ${monoSec}, ${monoSec}`]);
+      if (libraryRef.current?.preferences?.accentMode === 'custom') return;
+      setAccentRgb(monoRgb);
       document.documentElement.style.setProperty('--accent', monoRgb);
     });
     return () => {
